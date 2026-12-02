@@ -1,0 +1,51 @@
+# Base style for /format-code. Copy it, then set the "match the file" keys
+# to the codebase's existing conventions before running clang-format.
+BasedOnStyle: LLVM
+
+# --- match the file -------------------------------------------------------
+IndentWidth: 4
+UseTab: Never
+TabWidth: 4
+BreakBeforeBraces: Attach        # Allman / Linux / Stroustrup if the code uses those
+PointerAlignment: Right          # Left for `char* p`
+ColumnLimit: 100
+SpaceBeforeParens: ControlStatements  # Never for `if(x)` codebases
+IndentCaseLabels: false
+AccessModifierOffset: -4
+
+# --- legibility -----------------------------------------------------------
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Inline
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtStartOfBlock: false
+  AtStartOfFile: false
+BinPackArguments: true
+BinPackParameters: true
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+BreakBeforeBinaryOperators: NonAssignment
+Cpp11BracedListStyle: true
+
+# --- never change tokens or meaning --------------------------------------
+SortIncludes: Never
+IncludeBlocks: Preserve
+SortUsingDeclarations: Never
+FixNamespaceComments: false
+ReflowComments: false
+BreakStringLiterals: false
+InsertBraces: false
+RemoveBracesLLVM: false
+RemoveParentheses: Leave
+RemoveSemicolon: false
+InsertNewlineAtEOF: true
+QualifierAlignment: Leave
+IntegerLiteralSeparator:
+  Binary: 0
+  Decimal: 0
+  Hex: 0

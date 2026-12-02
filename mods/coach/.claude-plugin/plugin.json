@@ -1,0 +1,7 @@
+{
+  "name": "coach",
+  "version": "0.1.0",
+  "description": "You should know, for long autonomous sessions: a side agent that watches the session and talks with the main agent about doing things the best, most efficient way. Off until /coach on.",
+  "author": { "name": "cmyksoda" },
+  "types": "./types/index.d.ts"
+}

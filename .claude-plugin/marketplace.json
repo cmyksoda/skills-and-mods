@@ -1,0 +1,68 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "skills-and-mods",
+  "description": "Agent skills for writing, design and clean code, and two Claude Code mods for long sessions",
+  "owner": { "name": "cmyksoda" },
+  "plugins": [
+    {
+      "name": "writing-style",
+      "description": "Write and edit prose and interface copy without the usual AI tells: an editing contract, a four-gate review loop, a pattern list, voice profiles and a deterministic checker",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/writing-style"],
+      "category": "productivity"
+    },
+    {
+      "name": "graphic-design",
+      "description": "Design pages, app screens and layouts that look made on purpose: a trope list to check against, a craft floor, and references for type, color, layout, imagery, motion, copy and review",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/graphic-design"],
+      "category": "design"
+    },
+    {
+      "name": "format-code",
+      "description": "Reformat code for human readers without changing a single token of behavior, proven with a token and AST equivalence checker",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/format-code"],
+      "category": "development"
+    },
+    {
+      "name": "prune-dead-code",
+      "description": "Find dead and safe-to-remove code, apply what's at least 90% certain, and ask about the rest",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/prune-dead-code"],
+      "category": "development"
+    },
+    {
+      "name": "remove-unnecessary-comments",
+      "description": "Remove comments that restate the code, keep the ones that explain why, and ask about the uncertain ones",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/remove-unnecessary-comments"],
+      "category": "development"
+    },
+    {
+      "name": "desktop-control",
+      "description": "Computer use on a KDE Plasma 6 Wayland desktop: screenshot one monitor, then click, drag, scroll and type, with the real pointer moving where you can see it",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/desktop-control"],
+      "category": "productivity"
+    },
+    {
+      "name": "weekly-pace",
+      "description": "Tells each session where the weekly usage limit stands and what one point costs, so agents keep full speed below 90% and pace themselves from there",
+      "source": "./mods/weekly-pace",
+      "category": "productivity"
+    },
+    {
+      "name": "coach",
+      "description": "A side agent that watches a long autonomous session and talks with the main agent about doing things the best, most efficient way. Off until /coach on",
+      "source": "./mods/coach",
+      "category": "productivity"
+    }
+  ]
+}

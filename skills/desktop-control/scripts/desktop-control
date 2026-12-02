@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+"""See and drive a KDE Plasma (Wayland) desktop one monitor at a time, like Claude's computer use.
+
+Coordinates are always in the pixel space of that monitor's screenshot, so the point the agent
+sees is the point it clicks. Approach after SebastianBaltes/claude_code_computer_use_mcp (see credits.md).
+"""
+
+import argparse
+import fcntl
+import functools
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+# Claude's image limits: anything bigger gets downscaled by the API, which would quietly
+# break the mapping from screenshot pixels back to the screen.
+MAX_LONG_EDGE = 1568
+MAX_PIXELS = 1_150_000
+GLIDE_STEPS = 16
+GLIDE_SECONDS = 0.25
+KEY_DELAY = 0.012
+# Menus, pages and dialogs need a moment to react before the screenshot after an action.
+UI_SETTLE = 0.3
+POINTER_COLOR = "#e879a6"
+# Screenshots stay in RAM, one folder per Claude session, and never outlive logging out.
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+OUT_DIR = Path(RUNTIME_DIR, "desktop-control", os.environ.get("CLAUDE_CODE_SESSION_ID", "manual"))
+STALE_SECONDS = 3600
+
+# linux/uinput.h and linux/input-event-codes.h
+UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
+UI_DEV_SETUP, UI_ABS_SETUP = 0x405C5503, 0x401C5504
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT, UI_SET_ABSBIT = (
+    0x40045564, 0x40045565, 0x40045566, 0x40045567
+)
+UI_GET_SYSNAME = 0x8040552C
+EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
+ABS_X, ABS_Y, REL_HWHEEL, REL_WHEEL = 0, 1, 6, 8
+BUS_VIRTUAL = 0x06
+
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+SCROLL = {
+    "up": (REL_WHEEL, 1), "down": (REL_WHEEL, -1),
+    "left": (REL_HWHEEL, -1), "right": (REL_HWHEEL, 1),
+}
+
+SHIFT, CTRL, ALT, SUPER = 42, 29, 56, 125
+NAMED_KEYS = {
+    "return": 28, "enter": 28, "escape": 1, "esc": 1, "tab": 15, "backspace": 14,
+    "delete": 111, "insert": 110, "space": 57, "home": 102, "end": 107,
+    "page_up": 104, "prior": 104, "page_down": 109, "next": 109,
+    "up": 103, "down": 108, "left": 105, "right": 106, "menu": 127, "print": 99,
+    "ctrl": CTRL, "control": CTRL, "shift": SHIFT, "alt": ALT, "super": SUPER, "meta": SUPER,
+    **{f"f{n}": 58 + n for n in range(1, 11)}, "f11": 87, "f12": 88,
+}
+
+
+def us_layout():
+    # Each character maps to one US-layout key plus maybe Shift; cmd_type checks that the US
+    # layout is active.
+    rows = [
+        ("`1234567890-=", "~!@#$%^&*()_+", [41, *range(2, 12), 12, 13]),
+        ("qwertyuiop[]\\", "QWERTYUIOP{}|", [*range(16, 26), 26, 27, 43]),
+        ("asdfghjkl;'", 'ASDFGHJKL:"', [*range(30, 39), 39, 40]),
+        ("zxcvbnm,./", "ZXCVBNM<>?", [*range(44, 51), 51, 52, 53]),
+    ]
+    keys = {
+        " ": (NAMED_KEYS["space"], False),
+        "\n": (NAMED_KEYS["return"], False),
+        "\t": (NAMED_KEYS["tab"], False),
+    }
+    for plain, shifted, codes in rows:
+        for p, s, code in zip(plain, shifted, codes):
+            keys[p] = (code, False)
+            keys[s] = (code, True)
+    return keys
+
+
+US_KEYS = us_layout()
+
+
+@dataclass
+class Monitor:
+    number: int
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @property
+    def scale(self):
+        return min(
+            1.0,
+            MAX_LONG_EDGE / max(self.width, self.height),
+            math.sqrt(MAX_PIXELS / (self.width * self.height)),
+        )
+
+    @property
+    def shot_size(self):
+        return round(self.width * self.scale), round(self.height * self.scale)
+
+    def contains(self, sx, sy):
+        return self.x <= sx < self.x + self.width and self.y <= sy < self.y + self.height
+
+    def to_screen(self, x, y):
+        w, h = self.shot_size
+        if not (0 <= x <= w and 0 <= y <= h):
+            sys.exit(f"({x}, {y}) is outside monitor {self.number}'s {w}x{h} screenshot")
+        return self.x + round(x / self.scale), self.y + round(y / self.scale)
+
+    def to_shot(self, sx, sy):
+        return round((sx - self.x) * self.scale), round((sy - self.y) * self.scale)
+
+
+def run(*cmd, stdin=None):
+    try:
+        return subprocess.run(cmd, check=True, capture_output=True, text=True, input=stdin).stdout
+    except subprocess.CalledProcessError as err:
+        sys.exit(f"{cmd[0]} failed: {err.stderr.strip() or err}")
+
+
+@functools.cache
+def monitors():
+    outputs = json.loads(run("kscreen-doctor", "--json"))["outputs"]
+    found = []
+    for out in outputs:
+        if out["enabled"]:
+            scale = out.get("scale") or 1
+            found.append((
+                out["pos"]["x"], out["pos"]["y"], out["name"],
+                round(out["size"]["width"] / scale), round(out["size"]["height"] / scale),
+            ))
+    # Numbered left to right, then top to bottom.
+    return [
+        Monitor(i, name, x, y, w, h)
+        for i, (x, y, name, w, h) in enumerate(sorted(found), start=1)
+    ]
+
+
+def monitor(number):
+    for mon in monitors():
+        if mon.number == number:
+            return mon
+    sys.exit(f"there is no monitor {number}; see 'desktop-control monitors'")
+
+
+def workspace_size():
+    mons = monitors()
+    return max(m.x + m.width for m in mons), max(m.y + m.height for m in mons)
+
+
+def kwin(body):
+    """Run a KWin script and return the value it passes to reply()."""
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    loop = GLib.MainLoop()
+    answer = []
+    node = Gio.DBusNodeInfo.new_for_xml(
+        "<node><interface name='local.DesktopControl'><method name='Reply'>"
+        "<arg type='s' direction='in'/></method></interface></node>"
+    )
+
+    def on_call(conn, sender, path, iface, method, params, invocation):
+        answer.append(params.unpack()[0])
+        invocation.return_value(None)
+        loop.quit()
+
+    bus.register_object_with_closures2("/DesktopControl", node.interfaces[0], on_call, None, None)
+    reply = (
+        f"function reply(v) {{ callDBus({json.dumps(bus.get_unique_name())}, '/DesktopControl', "
+        "'local.DesktopControl', 'Reply', JSON.stringify(v)); }\n"
+    )
+    OUT_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    script = OUT_DIR / "kwin-query.js"
+    script.write_text(reply + body)
+    plugin = f"desktop-control-{os.getpid()}"
+
+    def call(path, iface, method, args=None, reply_type=None):
+        return bus.call_sync("org.kde.KWin", path, iface, method, args,
+                             reply_type and GLib.VariantType(reply_type), 0, 3000, None)
+
+    script_id = call("/Scripting", "org.kde.kwin.Scripting", "loadScript",
+                     GLib.Variant("(ss)", (str(script), plugin)), "(i)").unpack()[0]
+    try:
+        call(f"/Scripting/Script{script_id}", "org.kde.kwin.Script", "run")
+        GLib.timeout_add(3000, loop.quit)
+        loop.run()
+    finally:
+        call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", GLib.Variant("(s)", (plugin,)))
+        script.unlink(missing_ok=True)
+    if not answer:
+        sys.exit("KWin didn't answer the window query")
+    return json.loads(answer[0])
+
+
+def desktop_state():
+    return kwin(
+        "const c = workspace.cursorPos, a = workspace.activeWindow;\n"
+        "reply({x: c.x, y: c.y, active: a ? a.caption : '',\n"
+        "  windows: workspace.windowList().filter(w => w.normalWindow && "
+        "!w.skipTaskbar).map(w => w.caption)});\n"
+    )
+
+
+def pointer():
+    state = desktop_state()
+    return state["x"], state["y"]
+
+
+class VirtualDevice:
+    """A short-lived uinput device, so the user sees a real pointer and keyboard at work."""
+
+    def __init__(self, name, keys=(), rels=(), abs_size=None):
+        try:
+            self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as err:
+            sys.exit(f"can't open /dev/uinput ({err.strerror}); see Requirements in SKILL.md")
+        for ev_type, set_bit, codes in (
+            (EV_KEY, UI_SET_KEYBIT, keys),
+            (EV_REL, UI_SET_RELBIT, rels),
+        ):
+            if codes:
+                fcntl.ioctl(self.fd, UI_SET_EVBIT, ev_type)
+                for code in codes:
+                    fcntl.ioctl(self.fd, set_bit, code)
+        if abs_size:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
+            for code, size in zip((ABS_X, ABS_Y), abs_size):
+                fcntl.ioctl(self.fd, UI_SET_ABSBIT, code)
+                fcntl.ioctl(
+                    self.fd, UI_ABS_SETUP, struct.pack("H2x6i", code, 0, 0, size - 1, 0, 0, 0)
+                )
+        fcntl.ioctl(
+            self.fd, UI_DEV_SETUP, struct.pack("4H80sI", BUS_VIRTUAL, 0, 0, 1, name.encode(), 0)
+        )
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        self.wait_for_kwin()
+
+    def wait_for_kwin(self):
+        # KWin drops events from a device it hasn't picked up yet, so wait until it lists ours.
+        from gi.repository import Gio, GLib
+
+        sysname = fcntl.ioctl(self.fd, UI_GET_SYSNAME, bytes(64)).rstrip(b"\0").decode()
+        node = next(Path(f"/sys/devices/virtual/input/{sysname}").glob("event*")).name
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        query = GLib.Variant("(ss)", ("org.kde.KWin.InputDeviceManager", "devicesSysNames"))
+        for _ in range(200):
+            names = bus.call_sync(
+                "org.kde.KWin", "/org/kde/KWin/InputDevice", "org.freedesktop.DBus.Properties",
+                "Get", query, None, 0, 1000, None,
+            ).unpack()[0]
+            if node in names:
+                return
+            time.sleep(0.01)
+        sys.exit("KWin never picked up the virtual input device")
+
+    def emit(self, *events):
+        for ev_type, code, value in events:
+            os.write(self.fd, struct.pack("llHHi", 0, 0, ev_type, code, value))
+        os.write(self.fd, struct.pack("llHHi", 0, 0, EV_SYN, 0, 0))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        # Destroying the device at once can drop its last events.
+        time.sleep(0.05)
+        fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+        os.close(self.fd)
+
+
+class Pointer(VirtualDevice):
+    def __init__(self):
+        super().__init__("desktop-control pointer", keys=BUTTONS.values(),
+                         rels=(REL_WHEEL, REL_HWHEEL), abs_size=workspace_size())
+
+    def glide(self, sx, sy):
+        # Small steps instead of a jump, so the user can watch where the pointer is going.
+        x0, y0 = pointer()
+        for step in range(1, GLIDE_STEPS + 1):
+            t = step / GLIDE_STEPS
+            self.emit(
+                (EV_ABS, ABS_X, round(x0 + (sx - x0) * t)),
+                (EV_ABS, ABS_Y, round(y0 + (sy - y0) * t)),
+            )
+            time.sleep(GLIDE_SECONDS / GLIDE_STEPS)
+
+    def button(self, name, down):
+        self.emit((EV_KEY, BUTTONS[name], int(down)))
+
+    def click(self, name, count=1):
+        for i in range(count):
+            if i:
+                time.sleep(0.08)
+            self.button(name, True)
+            self.button(name, False)
+
+
+class Keyboard(VirtualDevice):
+    def __init__(self):
+        super().__init__("desktop-control keyboard", keys=range(1, 249))
+
+    def tap(self, codes):
+        for code in codes:
+            self.emit((EV_KEY, code, 1))
+            time.sleep(KEY_DELAY)
+        for code in reversed(codes):
+            self.emit((EV_KEY, code, 0))
+            time.sleep(KEY_DELAY)
+
+
+def combo_codes(combo):
+    codes = []
+    for part in combo.split("+"):
+        if part.lower() in NAMED_KEYS:
+            codes.append(NAMED_KEYS[part.lower()])
+        elif part in US_KEYS:
+            code, shifted = US_KEYS[part]
+            codes += [SHIFT, code] if shifted else [code]
+        else:
+            sys.exit(f"unknown key {part!r} in {combo!r}")
+    return codes
+
+
+def grab_workspace(meanwhile=lambda: None):
+    """Screenshot the whole desktop; returns the image, its pixels per logical pixel, and meanwhile()."""
+    OUT_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # BMP skips PNG compression on Spectacle's side and decompression on ours.
+    full = OUT_DIR / "workspace.bmp"
+    full.unlink(missing_ok=True)
+    spectacle = subprocess.Popen(
+        ["spectacle", "--background", "--nonotify", "--fullscreen", "--output", str(full)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    result = meanwhile()
+    if spectacle.wait():
+        sys.exit(f"spectacle failed: {spectacle.stderr.read().strip()}")
+    # Spectacle can hand the capture to a running instance and return before the file is written.
+    size = -1
+    for _ in range(150):
+        if full.exists() and full.stat().st_size == size > 0:
+            break
+        size = full.stat().st_size if full.exists() else -1
+        time.sleep(0.03)
+    else:
+        sys.exit("Spectacle didn't save a screenshot")
+    with full.open("rb") as f:
+        width = struct.unpack("<i", f.read(22)[18:])[0]
+    return full, width / workspace_size()[0], result
+
+
+def crop(full, factor, region, out, extra=()):
+    """Cut region (x, y, w, h in screen coordinates) out of a grab_workspace() image."""
+    x, y, w, h = (round(v * factor) for v in region)
+    run("magick", str(full), "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-filter", "Triangle", *extra,
+        "-define", "png:compression-level=1", str(out))
+    full.unlink()
+
+
+def shoot(number):
+    mon = monitor(number)
+    w, h = mon.shot_size
+    full, factor, (px, py) = grab_workspace(pointer)
+    extra = ["-resize", f"{w}x{h}!"]
+    note = ""
+    if mon.contains(px, py):
+        # Spectacle leaves the cursor out, so ring where it is.
+        cx, cy = mon.to_shot(px, py)
+        extra += ["-fill", "none", "-stroke", POINTER_COLOR, "-strokewidth", "3"]
+        extra += ["-draw", f"circle {cx},{cy} {cx + 12},{cy}"]
+        note = f", pointer at {cx},{cy} ringed in pink"
+    out = OUT_DIR / f"monitor-{mon.number}.png"
+    crop(full, factor, (mon.x, mon.y, mon.width, mon.height), out, extra)
+    print(f"{out}  ({w}x{h}, monitor {mon.number} {mon.name}{note})")
+
+
+def shoot_after(number):
+    if number:
+        time.sleep(UI_SETTLE)
+        shoot(number)
+
+
+def cmd_monitors(_):
+    for mon in monitors():
+        w, h = mon.shot_size
+        print(
+            f"{mon.number}  {mon.name:<8} {mon.width}x{mon.height} at +{mon.x}+{mon.y}"
+            f"  → screenshots are {w}x{h} (scale {mon.scale:.4f})"
+        )
+
+
+def cmd_shot(args):
+    shoot(args.monitor)
+
+
+def cmd_zoom(args):
+    mon = monitor(args.monitor)
+    sx1, sy1 = mon.to_screen(args.x1, args.y1)
+    sx2, sy2 = mon.to_screen(args.x2, args.y2)
+    if sx2 <= sx1 or sy2 <= sy1:
+        sys.exit("zoom takes the top-left corner first, then the bottom-right")
+    out = OUT_DIR / "zoom.png"
+    full, factor, _ = grab_workspace()
+    crop(full, factor, (sx1, sy1, sx2 - sx1, sy2 - sy1), out)
+    print(f"{out}  (full resolution; keep using monitor {mon.number}'s shot coordinates)")
+
+
+def cmd_where(_):
+    state = desktop_state()
+    px, py = state["x"], state["y"]
+    for mon in monitors():
+        if mon.contains(px, py):
+            x, y = mon.to_shot(px, py)
+            print(f"monitor {mon.number} at {x},{y}  (screen {px},{py})")
+    print("focused window:", state["active"])
+
+
+def cmd_windows(_):
+    print("\n".join(desktop_state()["windows"]))
+
+
+def cmd_focus(args):
+    found = kwin(
+        f"const want = {json.dumps(args.title.lower())};\n"
+        "const w = workspace.windowList().find(w => w.normalWindow && "
+        "w.caption.toLowerCase().includes(want));\n"
+        "if (w) { w.minimized = false; workspace.activeWindow = w; }\n"
+        "reply(w ? w.caption : '');\n"
+    )
+    if not found:
+        sys.exit(f"no window title contains {args.title!r}")
+    print("focused:", found)
+
+
+def cmd_move(args):
+    target = monitor(args.monitor).to_screen(args.x, args.y)
+    with Pointer() as dev:
+        dev.glide(*target)
+    shoot_after(args.shot)
+
+
+def cmd_click(args):
+    target = monitor(args.monitor).to_screen(args.x, args.y)
+    with Pointer() as dev:
+        dev.glide(*target)
+        dev.click(args.button, 2 if args.double else 1)
+    shoot_after(args.shot)
+
+
+def cmd_drag(args):
+    mon = monitor(args.monitor)
+    start, end = mon.to_screen(args.x1, args.y1), mon.to_screen(args.x2, args.y2)
+    with Pointer() as dev:
+        dev.glide(*start)
+        dev.button("left", True)
+        dev.glide(*end)
+        dev.button("left", False)
+    shoot_after(args.shot)
+
+
+def cmd_scroll(args):
+    target = monitor(args.monitor).to_screen(args.x, args.y)
+    axis, step = SCROLL[args.direction]
+    with Pointer() as dev:
+        dev.glide(*target)
+        for _ in range(args.amount):
+            dev.emit((EV_REL, axis, step))
+            time.sleep(0.04)
+    shoot_after(args.shot)
+
+
+def copy(data, mime="text/plain;charset=utf-8"):
+    # wl-copy stays behind to serve the clipboard, so its output can't be a pipe we wait on.
+    subprocess.run(["wl-copy", "--type", mime], input=data, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def us_keyboard_active():
+    """False when KWin's active layout isn't plain US, where US_KEYS would press the wrong keys."""
+    from gi.repository import Gio, GLib
+
+    def ask(method, reply_type):
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        return bus.call_sync(
+            "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts", method, None,
+            GLib.VariantType(reply_type), 0, 1000, None,
+        ).unpack()[0]
+
+    try:
+        index = ask("getLayout", "(u)")
+        short_name = ask("getLayoutsList", "(a(sss))")[index][0]
+    except (GLib.Error, IndexError):
+        return True
+    if short_name != "us":
+        return False
+    key = ["kreadconfig6", "--file", "kxkbrc", "--group", "Layout", "--key", "VariantList"]
+    try:
+        variants = subprocess.run(key, capture_output=True, text=True).stdout.strip().split(",")
+    except OSError:
+        return True
+    return index >= len(variants) or not variants[index]
+
+
+def cmd_type(args):
+    if all(ch in US_KEYS for ch in args.text) and us_keyboard_active():
+        with Keyboard() as kb:
+            for ch in args.text:
+                code, shifted = US_KEYS[ch]
+                kb.tap([SHIFT, code] if shifted else [code])
+    else:
+        # Emoji, non-US layouts and other untypable text get pasted instead, then the user's
+        # clipboard is put back, images included.
+        types = subprocess.run(
+            ["wl-paste", "--list-types"], capture_output=True, text=True
+        ).stdout.split()
+        kept = types and subprocess.run(
+            ["wl-paste", "--no-newline", "--type", types[0]], capture_output=True
+        ).stdout
+        copy(args.text.encode())
+        with Keyboard() as kb:
+            kb.tap([CTRL, US_KEYS["v"][0]])
+        time.sleep(0.2)
+        if kept:
+            copy(kept, types[0])
+        print("pasted through the clipboard (ctrl+v), since this text can't be typed key by key "
+              "on the active layout")
+    shoot_after(args.shot)
+
+
+def cmd_key(args):
+    combos = [combo_codes(combo) for combo in args.combos]
+    letters = any(
+        part.lower() not in NAMED_KEYS for combo in args.combos for part in combo.split("+")
+    )
+    if letters and not us_keyboard_active():
+        print("warning: the active keyboard layout isn't US, so letters press the key at the same "
+              "position on a US keyboard", file=sys.stderr)
+    with Keyboard() as kb:
+        for codes in combos:
+            kb.tap(codes)
+    shoot_after(args.shot)
+
+
+def cmd_clean(_):
+    shutil.rmtree(OUT_DIR, ignore_errors=True)
+    print("screenshots removed")
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="desktop-control", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def add(name, func, help_text, *args):
+        s = sub.add_parser(name, help=help_text)
+        for arg, kwargs in args:
+            s.add_argument(arg, **kwargs)
+        s.set_defaults(func=func)
+        return s
+
+    num = ("monitor", {"type": int, "help": "monitor number, 1 = leftmost"})
+    xy = [("x", {"type": int}), ("y", {"type": int})]
+    add("monitors", cmd_monitors, "list monitors and their screenshot sizes")
+    add("shot", cmd_shot, "screenshot one monitor", num)
+    add("zoom", cmd_zoom, "full-resolution crop of a region", num,
+        *[(n, {"type": int}) for n in ("x1", "y1", "x2", "y2")])
+    add("where", cmd_where, "pointer position and focused window")
+    add("windows", cmd_windows, "list open windows")
+    add("focus", cmd_focus, "raise the window whose title contains TITLE", ("title", {}))
+    no_shot = (
+        "--no-shot", {"action": "store_true", "help": "skip the screenshot taken afterwards"}
+    )
+    shot = (
+        "--shot", {"type": int, "metavar": "MONITOR", "help": "screenshot this monitor afterwards"}
+    )
+    add("move", cmd_move, "glide the pointer to x,y", num, *xy, no_shot)
+    click = add("click", cmd_click, "glide to x,y and click", num, *xy, no_shot)
+    click.add_argument("--button", choices=BUTTONS, default="left")
+    click.add_argument("--double", action="store_true")
+    add("drag", cmd_drag, "left-drag from x1,y1 to x2,y2", num,
+        *[(n, {"type": int}) for n in ("x1", "y1", "x2", "y2")], no_shot)
+    add("scroll", cmd_scroll, "scroll at x,y", num, *xy,
+        ("direction", {"choices": SCROLL}), ("amount", {"type": int, "nargs": "?", "default": 3}),
+        no_shot)
+    add("type", cmd_type, "type text into the focused window", ("text", {}), shot)
+    add("key", cmd_key, "press keys, e.g. ctrl+s Return", ("combos", {"nargs": "+"}), shot)
+    add("clean", cmd_clean, "delete saved screenshots")
+    return p
+
+
+def wayland_env():
+    # Agent shells often start without these, and every tool here needs them.
+    runtime = os.environ.setdefault("XDG_RUNTIME_DIR", RUNTIME_DIR)
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        sockets = sorted(
+            p.name for p in Path(runtime).glob("wayland-*") if not p.name.endswith(".lock")
+        )
+        if not sockets:
+            sys.exit("desktop-control needs a running KDE Plasma Wayland session")
+        os.environ["WAYLAND_DISPLAY"] = sockets[0]
+
+
+def prune_stale_sessions():
+    # A session's screenshots go once its folder has sat untouched for an hour.
+    for folder in OUT_DIR.parent.glob("*"):
+        if folder != OUT_DIR and time.time() - folder.stat().st_mtime > STALE_SECONDS:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def main():
+    prune_stale_sessions()
+    wayland_env()
+    args = parser().parse_args()
+    if "no_shot" in args:
+        # Pointer actions look at their own monitor afterwards, which saves a separate shot call.
+        args.shot = None if args.no_shot else args.monitor
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

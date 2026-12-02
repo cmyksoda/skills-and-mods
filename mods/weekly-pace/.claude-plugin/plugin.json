@@ -1,0 +1,7 @@
+{
+  "name": "weekly-pace",
+  "version": "0.4.1",
+  "description": "Tells each session where the weekly usage limit stands every 5 points from 0%, then every point from 90%, with what one point has cost this week. Below 90% agents keep full speed; from 75% the first session to reach each step tells the user once, and at 90% they start pacing. Shows the user a dim line with the percentage each time.",
+  "author": { "name": "cmyksoda" },
+  "types": "./types/index.d.ts"
+}
