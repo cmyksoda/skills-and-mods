@@ -590,8 +590,8 @@ def parser():
     add("scroll", cmd_scroll, "scroll at x,y", num, *xy,
         ("direction", {"choices": SCROLL}), ("amount", {"type": int, "nargs": "?", "default": 3}),
         no_shot)
-    add("type", cmd_type, "type text into the focused window", ("text", {}), shot)
-    add("key", cmd_key, "press keys, e.g. ctrl+s Return", ("combos", {"nargs": "+"}), shot)
+    add("type", cmd_type, "type text into the focused window", ("text", {}), shot, no_shot)
+    add("key", cmd_key, "press keys, e.g. ctrl+s Return", ("combos", {"nargs": "+"}), shot, no_shot)
     add("clean", cmd_clean, "delete saved screenshots")
     return p
 
@@ -615,13 +615,27 @@ def prune_stale_sessions():
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def ensure_gi():
+    # A python3 earlier on PATH (Homebrew, pyenv) may lack PyGObject; the system's usually has it.
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        system = "/usr/bin/python3"
+        if os.path.realpath(sys.executable) != os.path.realpath(system) and os.access(system, os.X_OK):
+            os.execv(system, [system, *sys.argv])
+        sys.exit("desktop-control needs PyGObject: install python3-gobject for this python3")
+
+
 def main():
+    ensure_gi()
     prune_stale_sessions()
     wayland_env()
     args = parser().parse_args()
-    if "no_shot" in args:
+    if "monitor" in args and "no_shot" in args:
         # Pointer actions look at their own monitor afterwards, which saves a separate shot call.
         args.shot = None if args.no_shot else args.monitor
+    elif getattr(args, "no_shot", False):
+        args.shot = None
     args.func(args)
 
 

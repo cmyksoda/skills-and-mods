@@ -24,7 +24,8 @@ $D monitors        # lists each monitor's number, name and screenshot size
 - **ImageMagick 7**, the `magick` command, to crop, scale and draw the pointer ring.
 - **wl-clipboard** (`wl-copy`, `wl-paste`), used only when `type` pastes instead of pressing keys.
 - **python3 3.9 or newer with PyGObject**, built against GLib 2.84 or newer. The script starts with
-  `#!/usr/bin/env python3`, so the first `python3` on `PATH` must pass `python3 -c "import gi"`.
+  `#!/usr/bin/env python3`; if that `python3` can't `import gi` (a Homebrew or pyenv one first on
+  `PATH`), it runs itself again with `/usr/bin/python3`, so that one must pass `python3 -c "import gi"`.
 - **Write access to `/dev/uinput`** for the user's account, so the script can create its virtual
   pointer and keyboard. Check with `ls -l /dev/uinput` and `getfacl /dev/uinput` (look for a `+`
   after the permissions and a `user:<name>:rw-` line).
@@ -92,6 +93,8 @@ $D key ctrl+s --shot 1             # key names: Return, Escape, Tab, alt+Tab, su
   with `--shot N`.
 - **Chain the steps you're sure of** in one call with `--no-shot` on all but the last, e.g.
   `$D click 1 700 14 --no-shot && $D type "example.com" && $D key Return --shot 1`.
+  `type` and `key` take no screenshot unless given `--shot N`; they accept `--no-shot` too, so a
+  chain never stops halfway on it.
   Each round trip through the model costs far more time than the script does.
 
 - `shot` rings the pointer in pink when it's on that monitor, since Spectacle leaves the
