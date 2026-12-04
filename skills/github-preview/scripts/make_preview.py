@@ -147,6 +147,21 @@ NOTES_SECTION = """  <section id="notes" aria-labelledby="notes-label" data-js-o
   </section>
 """
 
+HEADER = """<header>
+  <div class="bar">
+    <h1>__TITLE__</h1>
+    <nav aria-label="Sections">
+      __NAV__
+      <a href="#notes" data-js-only hidden>Notes</a>
+    </nav>
+    <div class="toggle" role="group" aria-label="GitHub theme" data-js-only hidden>
+      <button type="button" data-set="light" aria-pressed="true">Light</button>
+      <button type="button" data-set="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</header>
+"""
+
 PAGE = """<!doctype html>
 <html lang="en" data-gh="light">
 <head>
@@ -206,9 +221,9 @@ nav a:hover, .toggle button:hover { background: var(--frame); }
 a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
+body > main:first-child { padding-top: 24px; }
 main { max-width: 1012px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
 .markdown-body code { overflow-wrap: anywhere; }
-.intro { margin: 0; color: var(--muted); font-size: var(--body); max-width: 72ch; text-wrap: pretty; }
 section > h2 { font-size: var(--small); font-weight: 600; color: var(--muted); margin: 0 0 8px; }
 .box { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--page); }
 .box-head {
@@ -263,21 +278,7 @@ summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
-<header>
-  <div class="bar">
-    <h1>__TITLE__</h1>
-    <nav aria-label="Sections">
-      __NAV__
-      <a href="#notes" data-js-only hidden>Notes</a>
-    </nav>
-    <div class="toggle" role="group" aria-label="GitHub theme" data-js-only hidden>
-      <button type="button" data-set="light" aria-pressed="true">Light</button>
-      <button type="button" data-set="dark" aria-pressed="false">Dark</button>
-    </div>
-  </div>
-</header>
-<main>
-  <p class="intro" data-js-only hidden>__INTRO__</p>
+__HEADER__<main>
 __SECTIONS____NOTES__</main>
 <script type="application/json" id="data">__DATA__</script>
 <script>__MARKED__</script>
@@ -444,17 +445,21 @@ for k in order:
             html_nav.append(f'<a href="#pr-{slug}">{"Pull request" if len(prs) == 1 else e(title[:28])}</a>')
     elif k in sections:
         html_sections.append(sections[k]); html_nav.append(nav[k])
-saved = (f"Edits save on the shelf, so {agent} can read them." if args.synced
-         else f"Edits stay in this browser, on this device only: when you're done, copy them to {agent} in chat.")
-intro = f"The drafts are editable: press Edit, change the text, and the preview updates as you type. {saved}"
 notes = "" if args.no_notes else NOTES_SECTION.replace("__AGENT__", agent).replace(
     "__NOTESAVE__", "This saves on the shelf too." if args.synced else "This stays in this browser.")
-page = (PAGE.replace("__CSS__", css).replace("__TITLE__", e(args.title)).replace("__INTRO__", intro)
-        .replace("__NAV__", "\n      ".join(html_nav)).replace("__SECTIONS__", "".join(html_sections)).replace("__NOTES__", notes)
+# (one draft: just it, as GitHub shows it; several: a bar to move between them and switch light and dark)
+single = len(html_sections) == 1
+if single:
+    sec = html_sections[0]
+    label = re.search(r'\s*<h2 id="([^"]*-label)">([^<]*)</h2>', sec)
+    html_sections = [sec.replace(label.group(0), "", 1).replace(f'aria-labelledby="{label.group(1)}"', f'aria-label="{label.group(2)}"', 1)]
+header = "" if single else HEADER.replace("__NAV__", "\n      ".join(html_nav))
+page = (PAGE.replace("__CSS__", css).replace("__HEADER__", header).replace("__TITLE__", e(args.title))
+        .replace("__SECTIONS__", "".join(html_sections)).replace("__NOTES__", notes)
         .replace("__AGENT__", agent)
         .replace("__DATA__", json.dumps(data).replace("</", "<\\/"))
         .replace("__MARKED__", (VENDOR / "marked.min.js").read_text()))
-if args.no_notes:
+if args.no_notes and not single:
     page = page.replace('      <a href="#notes" data-js-only hidden>Notes</a>\n', "")
 args.out.write_text(page, encoding="utf-8")
 shown = [k for k in order if k in sections or (k == "pr" and prs)]
