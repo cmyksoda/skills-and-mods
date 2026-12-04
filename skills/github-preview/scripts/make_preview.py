@@ -2,14 +2,15 @@
 """make_preview.py: drafts as GitHub shows them, editable, on one page: any mix of a README, release notes and pull
 requests, in the order given.
 
-    make_preview.py --out PAGE.html [--title TEXT] [--agent NAME] [--synced] [--key NAME] [--no-notes]
+    make_preview.py --out PAGE.html [--title TEXT] [--agent NAME] [--synced [URL]] [--key NAME] [--no-notes]
                     [--readme README.md] [--release NOTES.md [--tag v1.0] [--asset FILE ...]]
                     [--repo REPO --pr TEXT.md,BRANCH,BASE[,INTO[,FROM]] ...]
 
 A PR's text starts with "# Title"; its commits and files are BASE..BRANCH in --repo, and INTO and FROM are the labels
 shown ("owner:main", "you:branch"). The README's local pictures are copied into a folder beside the page, named after
 it, and links to the repository's own files become inert. Edits save in the browser's localStorage under --key;
---synced says the page is served by a server that keeps that storage, so the agent can read the edits there."""
+--synced [URL] says the page is served by a server that keeps that storage, so the agent can read the edits there;
+the page then reads URL (default /shelf-sync, JSON {"data": {key: value}}) to say whether each save arrived."""
 import argparse, hashlib, html, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 import markdown
@@ -25,7 +26,7 @@ ap.add_argument("--asset", type=Path, action="append", default=[])
 ap.add_argument("--repo")
 ap.add_argument("--pr", action="append", default=[])
 ap.add_argument("--agent", default="the agent")
-ap.add_argument("--synced", action="store_true")
+ap.add_argument("--synced", nargs="?", const="/shelf-sync", default=None, metavar="URL")
 ap.add_argument("--key")
 ap.add_argument("--no-notes", action="store_true")
 args = ap.parse_args()
@@ -320,6 +321,31 @@ __SECTIONS____NOTES__</main>
     });
   }
 
+  // (asks the shelf itself, so "on the shelf" is said only once the edits are really there)
+  function shelfCheck(pairs, say, current, tries) {
+    if (!data.sync) return say("Saved in this browser", null);
+    if (!window.shelfSync) return say("Saved on this device only: the shelf's sync didn't load here. Reload the page, or copy your text to " + data.agent + " in chat.", false);
+    if (!tries) say("Saving to the shelf\u2026", null);
+    else if (tries === 2) say("Still waiting for the shelf\u2026", null);
+    function again(fail) {
+      if (!current()) return;
+      if (tries < 6) shelfCheck(pairs, say, current, tries + 1);
+      else say(fail, false);
+    }
+    setTimeout(function () {
+      if (!current()) return;
+      fetch(data.sync, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+        var d = (j && j.data) || {};
+        var there = Object.keys(pairs).every(function (k) { return pairs[k] === null ? !(k in d) : d[k] === pairs[k]; });
+        if (!current()) return;
+        if (there) say("Saved on the shelf", true);
+        else again("Saved on this device, but not on the shelf yet. Leave this page open, or copy your text to " + data.agent + " in chat.");
+      }, function () {
+        again("Saved on this device, but the shelf can't be reached. Copy your text to " + data.agent + " in chat.");
+      });
+    }, 600 + tries * 800);
+  }
+
   function wire(key, opts) {
     var body = $(key + "-body"), text = $(key + "-text"), ed = $(key + "-editor");
     var btn = $(key + "-edit"), reset = $(key + "-reset"), mark = $(key + "-edited"), st = $(key + "-status");
@@ -337,20 +363,32 @@ __SECTIONS____NOTES__</main>
       ed.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = open ? "Done" : "Edit";
       if (open) text.focus();
     });
-    var timer;
+    var timer, gen = 0;
+    function say(msg, there) {
+      st.textContent = msg;
+      if (data.sync && there !== null) mark.textContent = there ? "Edited, on the shelf" : "Edited, only on this device";
+    }
+    function confirmShelf() {
+      var pairs = {}, g = ++gen;
+      pairs[NS + store] = get(store);
+      if (opts.titlePair) { var t = opts.titlePair(); pairs[NS + t[0]] = t[1]; }
+      shelfCheck(pairs, say, function () { return g === gen; }, 0);
+    }
     function changed() {
       render(); edited();
       clearTimeout(timer);
       timer = setTimeout(function () {
         var ok = put(store, text.value) && (!opts.saveTitle || opts.saveTitle());
-        st.textContent = ok ? "Saved" : "This browser didn't save that. Copy your text to " + data.agent + " in chat instead.";
+        if (ok) confirmShelf();
+        else say("This browser didn't save that. Copy your text to " + data.agent + " in chat instead.", false);
       }, 400);
     }
+    if (data.sync && (saved !== null || (opts.titlePair && opts.titlePair()[1] !== null))) confirmShelf();
     text.addEventListener("input", changed);
     if (opts.title) opts.title.addEventListener("input", changed);
     reset.addEventListener("click", function () {
       drop(store); if (opts.resetTitle) opts.resetTitle();
-      text.value = opts.original; render(); edited(); st.textContent = "Back to __AGENT__'s text";
+      text.value = opts.original; render(); edited(); say("Back to __AGENT__'s text", null); if (data.sync) confirmShelf();
     });
   }
 
@@ -378,16 +416,22 @@ __SECTIONS____NOTES__</main>
       titleChanged: function () { return input.value !== pr.title; },
       saveTitle: function () { heading.textContent = input.value; return put(pr.titleKey, input.value); },
       resetTitle: function () { drop(pr.titleKey); input.value = pr.title; heading.textContent = pr.title; },
+      titlePair: function () { return [pr.titleKey, get(pr.titleKey)]; },
       render: function (md) { heading.textContent = input.value; var b = $(k + "-body"); b.innerHTML = marked.parse(md, { gfm: true }); inertLinks(b); },
     });
   });
 
   if (!$("notes-text")) return;
-  var notes = $("notes-text"), nst = $("notes-status"), ntimer;
+  var notes = $("notes-text"), nst = $("notes-status"), ntimer, ngen = 0;
   notes.value = get("notes") || "";
   notes.addEventListener("input", function () {
     clearTimeout(ntimer);
-    ntimer = setTimeout(function () { nst.textContent = put("notes", notes.value) ? "Saved" : "This browser didn't save that."; }, 400);
+    ntimer = setTimeout(function () {
+      if (!put("notes", notes.value)) { nst.textContent = "This browser didn't save that."; return; }
+      var pairs = {}, g = ++ngen;
+      pairs[NS + "notes"] = get("notes");
+      shelfCheck(pairs, function (msg) { nst.textContent = msg; }, function () { return g === ngen; }, 0);
+    }, 400);
   });
 })();
 </script>
@@ -396,7 +440,7 @@ __SECTIONS____NOTES__</main>
 """
 
 data = {"readme": readme_md, "release": None, "assets": NAME, "pics": {p: Path(p).name for p in pics},
-        "readmeKey": "readme:" + version(readme_md or ""), "releaseKey": "", "prs": [], "ns": KEY, "agent": args.agent}
+        "readmeKey": "readme:" + version(readme_md or ""), "releaseKey": "", "prs": [], "ns": KEY, "agent": args.agent, "sync": args.synced}
 sections, nav = {}, {}
 if args.readme:
     sections["readme"] = README_SECTION.replace("__FALLBACK__", md(readme_md)).replace("__AGENT__", agent)

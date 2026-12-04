@@ -42,8 +42,9 @@ Edits live in the browser that made them. Tell the reader to paste their text ba
 copy it from the page's editor yourself if you can drive that browser.
 
 - `--agent NAME` puts your name in the page ("Back to NAME's text", "Notes for NAME"); the default is "the agent".
-- `--synced` is for pages served by something that mirrors localStorage to the server, so you can read the edits
-  there; the page then says they're saved for you. They're under `<key>:` (`--key`, default the page's name) plus
+- `--synced [URL]` is for pages served by something that mirrors localStorage to the server, so you can read the
+  edits there. Each save then asks URL (default `/shelf-sync`; a GET answering `{"data": {key: value}}`) whether it
+  arrived, and the status line and the Edited badge say "on the shelf" or "only on this device", with the reason. They're under `<key>:` (`--key`, default the page's name) plus
   `readme:<hash>`, `release:<hash>`, `pr-<name>:<hash>`, `pr-<name>-title:<hash>` and `notes`, where `<name>` is the
   PR's text file name and `<hash>` that of the text the page was built from (so a rebuilt draft isn't hidden by old
   edits).
