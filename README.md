@@ -3,8 +3,9 @@
 Agent skills for writing, design and clean code, plus two Claude Code mods for long sessions.  
 
 The skills are `SKILL.md` folders, built and tested in Claude Code. skills.sh can install them
-for other agents that read skills. writing-style, format-code and desktop-control run Python
-scripts, and format-code also needs [uv](https://docs.astral.sh/uv/). The mods need Claude Code.
+for other agents that read skills. writing-style, format-code, desktop-control and github-preview
+run Python scripts. format-code also needs [uv](https://docs.astral.sh/uv/), and github-preview the `markdown`
+module (`pip install markdown`). The mods need Claude Code.
 
 ## Skills
 
@@ -16,6 +17,7 @@ scripts, and format-code also needs [uv](https://docs.astral.sh/uv/). The mods n
 | [prune-dead-code](skills/prune-dead-code) | Finds dead code, duplicated constants and arbitrary limits, applies the removals it's at least 90% sure of, and asks about the rest. |
 | [remove-unnecessary-comments](skills/remove-unnecessary-comments) | Removes comments that restate the code, keeps the ones that explain why, and asks about the uncertain ones. |
 | [desktop-control](skills/desktop-control) | Computer use on a KDE Plasma 6 Wayland desktop. It screenshots one monitor at a time, then clicks, drags, scrolls and types with the real pointer, so you can watch. Its `SKILL.md` lists what it needs. |
+| [github-preview](skills/github-preview) | Previews pull requests and READMEs the way GitHub shows them, as one page you can open anywhere: GitHub's Markdown stylesheet, the commits and files changed, light and dark, and an Edit button on every text that renders as you type. |
 
 format-code, prune-dead-code and remove-unnecessary-comments are meant to be used together before
 a release. Nothing runs them for you: ask your agent for each one, in that order. Formatting goes
@@ -95,6 +97,8 @@ them.
 - **[platform-design-skills](https://github.com/ehmo/platform-design-skills)** by ehmo, the source of graphic-design's mobile reference, by way of Impeccable
 - **[prune-dead-code and remove-dumb-comments](https://github.com/lukeberrypi/skills)** by Luke Berry, the originals of prune-dead-code and remove-unnecessary-comments
 - **[claude_code_computer_use_mcp](https://github.com/SebastianBaltes/claude_code_computer_use_mcp)** by Sebastian Baltes, the approach desktop-control is modeled on
+- **[github-markdown-css](https://github.com/sindresorhus/github-markdown-css)** by Sindre Sorhus, the stylesheet github-preview bundles
+- **[marked](https://github.com/markedjs/marked)** by Christopher Jeffrey and the MarkedJS contributors, the Markdown renderer github-preview bundles
 
 Every skill built on someone else's work has a `credits.md` that says exactly what came from where.
 
@@ -102,8 +106,8 @@ Every skill built on someone else's work has a `credits.md` that says exactly wh
 
 skills-and-mods is dedicated to the public domain under [CC0 1.0 Universal](LICENSE). Parts of
 writing-style and graphic-design are adapted from projects under the MIT and Apache 2.0 licenses
-and keep those licenses. Each of the two skills' `credits.md` says which parts, and the license
-texts are in its `licenses/` folder.
+and keep those licenses, and github-preview bundles two MIT projects unchanged. Each of the three
+skills' `credits.md` says which parts, and the license texts are in its `licenses/` folder.
 
 skills-and-mods isn't affiliated with Anthropic or with any of the projects above.
 

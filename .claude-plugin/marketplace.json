@@ -53,6 +53,14 @@
       "category": "productivity"
     },
     {
+      "name": "github-preview",
+      "description": "Preview pull requests and READMEs the way GitHub shows them, as one page with an editor: GitHub's Markdown stylesheet, the commits and files changed, light and dark, edits saved in the browser",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/github-preview"],
+      "category": "productivity"
+    },
+    {
       "name": "weekly-pace",
       "description": "Tells each session where the weekly usage limit stands and what one point costs, so agents keep full speed below 90% and pace themselves from there",
       "source": "./mods/weekly-pace",
