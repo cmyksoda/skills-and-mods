@@ -15,8 +15,8 @@ One page that shows drafts the way GitHub will, with any mix of parts, in the or
 Every text has an **Edit** button: changes render as they're typed (a PR's title too), save in the browser's
 localStorage, and "Back to the agent's text" undoes them. A single draft is shown alone, as GitHub shows it, in the
 device's light or dark mode; with several, a bar at the top moves between them and switches light and dark. A notes
-box for the reader comes with it (`--no-notes` leaves it out). Nothing is posted anywhere. The page is one HTML file (plus a folder for the
-README's pictures) that opens from disk or from any server.
+box for the reader comes with it (`--no-notes` leaves it out). Nothing is posted anywhere. The page is one HTML file
+(plus a folder for the README's pictures) that opens from disk or from any server.
 
 ## Make one
 
