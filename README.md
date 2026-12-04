@@ -13,11 +13,11 @@ module (`pip install markdown`). The mods need Claude Code.
 | --- | --- |
 | [writing-style](skills/writing-style) | Writes and edits READMEs, docs, release notes, web copy and interface strings without the usual AI tells. Each draft goes through four gates: drafting, a deterministic checker, a fresh-eyes review and a change summary. It also has a pattern list, voice profiles, and a ladder that asks whether each interface string should exist at all. To finish setting it up, see [Making writing-style yours](#making-writing-style-yours). |
 | [graphic-design](skills/graphic-design) | Designs pages, app screens and layouts. It checks the work twice against a list of design tropes, holds every piece to a set of baseline craft rules, and has references for type, color, layout, imagery, motion, copy, mobile and review. |
+| [github-preview](skills/github-preview) | Previews drafts the way GitHub shows them, on one page you can open anywhere: a README, release notes and pull requests, in any mix. GitHub's Markdown stylesheet, a PR's commits and files changed, light and dark, and an Edit button on every text that renders as you type. |
+| [desktop-control](skills/desktop-control) | Computer use on a KDE Plasma 6 Wayland desktop. It screenshots one monitor at a time, then clicks, drags, scrolls and types with the real pointer, so you can watch. Its `SKILL.md` lists what it needs. |
 | [format-code](skills/format-code) | Reformats code for human readers, changing layout only, then proves with a token and AST equivalence checker that nothing else changed. |
 | [prune-dead-code](skills/prune-dead-code) | Finds dead code, duplicated constants and arbitrary limits, applies the removals it's at least 90% sure of, and asks about the rest. |
 | [remove-unnecessary-comments](skills/remove-unnecessary-comments) | Removes comments that restate the code, keeps the ones that explain why, and asks about the uncertain ones. |
-| [desktop-control](skills/desktop-control) | Computer use on a KDE Plasma 6 Wayland desktop. It screenshots one monitor at a time, then clicks, drags, scrolls and types with the real pointer, so you can watch. Its `SKILL.md` lists what it needs. |
-| [github-preview](skills/github-preview) | Previews drafts the way GitHub shows them, on one page you can open anywhere: a README, release notes and pull requests, in any mix. GitHub's Markdown stylesheet, a PR's commits and files changed, light and dark, and an Edit button on every text that renders as you type. |
 
 format-code, prune-dead-code and remove-unnecessary-comments are meant to be used together before
 a release. Nothing runs them for you: ask your agent for each one, in that order. Formatting goes
