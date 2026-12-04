@@ -95,7 +95,8 @@ These hold unless the user asks otherwise.
 15. Copy uses the subject's own nouns. No buzzwords, em dashes, "not X, but Y", colon-then-reveal,
     scare quotes or flavor-text subtitles, and each fact is said once (`references/copy.md`).
 16. Theme the browser surfaces from the palette: `::selection`, `caret-color`, `scrollbar-color`,
-    focus rings, underline offset, and tabular numerals where figures compare.
+    focus rings, underline offset, and tabular numerals where figures compare. Set
+    `-webkit-tap-highlight-color: transparent`, so a tap never flashes the browser's square blue box.
 
 For HTML artifacts, any page contract the host sets (title, tokens, dark mode, allowed CDNs,
 phone width) still applies. This skill sets the taste. Where the two differ, the stricter rule wins.

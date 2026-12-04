@@ -33,7 +33,7 @@ Every interactive element has all of these, designed on purpose:
 | default | real content, not lorem ipsum |
 | hover | one signal, only on interactive things |
 | focus | `:focus-visible`, instant, 3:1 against what it sits on, drawn with `outline` (inset on inputs) |
-| active | a visible press |
+| active | a visible press, which stands in for the browser's tap highlight (set it `transparent`) |
 | disabled | three channels: reduced opacity, `cursor: not-allowed`, and the native attribute |
 | loading | the label stays, a spinner after 150–300ms |
 | error | what failed and how to recover, tied to the field |
