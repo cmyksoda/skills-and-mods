@@ -17,7 +17,7 @@ module (`pip install markdown`). The mods need Claude Code.
 | [prune-dead-code](skills/prune-dead-code) | Finds dead code, duplicated constants and arbitrary limits, applies the removals it's at least 90% sure of, and asks about the rest. |
 | [remove-unnecessary-comments](skills/remove-unnecessary-comments) | Removes comments that restate the code, keeps the ones that explain why, and asks about the uncertain ones. |
 | [desktop-control](skills/desktop-control) | Computer use on a KDE Plasma 6 Wayland desktop. It screenshots one monitor at a time, then clicks, drags, scrolls and types with the real pointer, so you can watch. Its `SKILL.md` lists what it needs. |
-| [github-preview](skills/github-preview) | Previews pull requests and READMEs the way GitHub shows them, as one page you can open anywhere: GitHub's Markdown stylesheet, the commits and files changed, light and dark, and an Edit button on every text that renders as you type. |
+| [github-preview](skills/github-preview) | Previews drafts the way GitHub shows them, on one page you can open anywhere: a README, release notes and pull requests, in any mix. GitHub's Markdown stylesheet, a PR's commits and files changed, light and dark, and an Edit button on every text that renders as you type. |
 
 format-code, prune-dead-code and remove-unnecessary-comments are meant to be used together before
 a release. Nothing runs them for you: ask your agent for each one, in that order. Formatting goes

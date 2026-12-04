@@ -1,46 +1,39 @@
 ---
 name: github-preview
-description: Preview pull requests and READMEs the way GitHub shows them, as one self-contained HTML page with an editor. Use when a PR description (or several) or a README, with or without release notes, is being drafted for someone to read or edit before it's posted. Renders GitHub's own Markdown stylesheet and GFM (marked); PR pages list the commits and files changed from a local git range; every text has an Edit button that renders as you type and saves in the browser.
+description: Preview drafts the way GitHub shows them, as one self-contained HTML page with an editor. Use when text bound for GitHub is being drafted for someone to read or edit before it's posted: a README, release notes, one or more pull requests, in any mix on one page. Renders GitHub's own Markdown stylesheet and GFM (marked); PRs list the commits and files changed from a local git range; every text has an Edit button that renders as you type and saves in the browser.
 ---
 
 # GitHub preview
 
-Pages that show text the way GitHub will, each with an **Edit** button: changes render as they're typed and save in
-the browser's localStorage, and "Back to the agent's text" undoes them. Nothing is posted anywhere. Two kinds:
+One page that shows drafts the way GitHub will, with any mix of parts, in the order they're given:
 
-- **A pull request** (`scripts/make_pr_preview.py`): the title, "wants to merge N commits into X from Y", the
-  description, and the commits and files changed. Several PRs can share one page.
-- **A README** (`scripts/make_readme_preview.py`): the README as a repository's page shows it, its local pictures
-  included, with an optional release-notes section (a tag and the files offered), a light/dark toggle and a notes box
-  for the reader.
+- **A README**, as a repository's page shows it, its local pictures included.
+- **Release notes**, with their tag and the files offered.
+- **Pull requests**, one or several: the title, "wants to merge N commits into X from Y", the description, and the
+  commits and files changed.
 
-Both need Python 3 with the `markdown` module (`pip install markdown`). The pages are single HTML files you can open
-from disk or serve anywhere.
+Every text has an **Edit** button: changes render as they're typed (a PR's title too), save in the browser's
+localStorage, and "Back to the agent's text" undoes them. A light/dark toggle and a notes box for the reader come with
+it (`--no-notes` leaves the box out). Nothing is posted anywhere. The page is one HTML file (plus a folder for the
+README's pictures) that opens from disk or from any server.
 
-## A pull request
+## Make one
 
-```sh
-python3 skills/github-preview/scripts/make_pr_preview.py \
-  --repo path/to/repo --out pr-preview.html \
-  --heading "The pull request for owner/repo" --key myproject-pr \
-  "pr-text.md,BRANCH,BASE,owner:main,you:branch-name"
-```
-
-Each PR is `TEXT.md,BRANCH,BASE[,INTO[,FROM]]` (commas, as the labels have colons): the text's first line is
-`# Title`, the rest the description in GitHub Markdown. The commits and files listed are `BASE..BRANCH` in `--repo`;
-`INTO` and `FROM` are only the labels shown. Binary files count as 0 lines. Keep `--key` the same when rebuilding a
-page, so edits made in the browser stay with it.
-
-## A README
+Python 3 with the `markdown` module (`pip install markdown`):
 
 ```sh
-python3 skills/github-preview/scripts/make_readme_preview.py \
-  --readme path/to/README.md --out readme-preview.html --title "My project's README" \
-  [--release release-notes.md --tag v1.0 --asset dist/file.zip ...]
+python3 skills/github-preview/scripts/make_preview.py --out preview.html --title "What's being drafted" \
+  [--readme path/to/README.md] \
+  [--release release-notes.md --tag v1.0 --asset dist/file.zip ...] \
+  [--repo path/to/repo --pr "pr-text.md,BRANCH,BASE,owner:main,you:branch-name" ...]
 ```
 
-The README's local pictures are copied into a folder beside the page, named after it. Links to the repository's own
-files become inert until it's on GitHub, with a tooltip saying where they'll go.
+- Give any of `--readme`, `--release`, `--pr` (at least one); sections appear in the order their options come.
+- Each `--pr` is `TEXT.md,BRANCH,BASE[,INTO[,FROM]]` (commas, as the labels have colons). The text's first line is
+  `# Title`, the rest the description in GitHub Markdown. Commits and files are `BASE..BRANCH` in `--repo`; `INTO`
+  and `FROM` are only the labels shown. Binary files count as 0 lines.
+- The README's local pictures are copied into a folder beside the page, named after it. Links to the repository's own
+  files become inert until it's on GitHub, with a tooltip saying where they'll go.
 
 ## Edits
 
@@ -49,9 +42,10 @@ copy it from the page's editor yourself if you can drive that browser.
 
 - `--agent NAME` puts your name in the page ("Back to NAME's text", "Notes for NAME"); the default is "the agent".
 - `--synced` is for pages served by something that mirrors localStorage to the server, so you can read the edits
-  there; the page then says they're saved for you. Keys: `<key>-<pr>-title` and `<key>-<pr>-body` on PR pages (`<pr>`
-  is the text file's name without `.md`), and `<key>:readme:<hash>`, `<key>:release:<hash>` and `<key>:notes` on
-  README pages (the hash is of the text the page was built from, so a rebuilt draft isn't hidden by old edits).
+  there; the page then says they're saved for you. They're under `<key>:` (`--key`, default the page's name) plus
+  `readme:<hash>`, `release:<hash>`, `pr-<name>:<hash>`, `pr-<name>-title:<hash>` and `notes`, where `<name>` is the
+  PR's text file name and `<hash>` that of the text the page was built from (so a rebuilt draft isn't hidden by old
+  edits).
 
 ## Notes
 

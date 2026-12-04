@@ -54,7 +54,7 @@
     },
     {
       "name": "github-preview",
-      "description": "Preview pull requests and READMEs the way GitHub shows them, as one page with an editor: GitHub's Markdown stylesheet, the commits and files changed, light and dark, edits saved in the browser",
+      "description": "Preview drafts the way GitHub shows them, on one page with an editor: a README, release notes and pull requests in any mix, GitHub's Markdown stylesheet, light and dark",
       "source": "./",
       "strict": false,
       "skills": ["./skills/github-preview"],
